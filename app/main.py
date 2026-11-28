@@ -18,6 +18,7 @@ from app.config import cors_origins, seed_demo_data
 from app.db import init_db
 from app.routers import auth as auth_router
 from app.routers import todos as todos_router
+from app.routers.agent import register_agent_endpoint
 from app.seed import seed
 
 logger = logging.getLogger("uvicorn.error")
@@ -57,6 +58,9 @@ app.add_middleware(
 
 app.include_router(auth_router.router)
 app.include_router(todos_router.router)
+
+# 第三天:Agent 的 AG-UI 接口(流式事件流),登录保护在 app/routers/agent.py 里
+register_agent_endpoint(app)
 
 
 @app.get("/health", tags=["meta"], summary="健康检查")

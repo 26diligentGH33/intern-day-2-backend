@@ -8,9 +8,11 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, status
 
+from app.agent.context import current_user_id, current_username
 from app.db import db_session
 from app.security import hash_token
 
@@ -78,12 +80,19 @@ def get_auth(
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-    return AuthContext(
+    ctx = AuthContext(
         user_id=int(row["user_id"]),
         username=str(row["username"]),
         display_name=str(row["display_name"]),
         session_id=int(row["session_id"]),
     )
+
+    # 把"已校验过的身份"放进请求上下文,供 Agent 工具读取(app/agent/tools.py)。
+    # 用户身份只能来自这里,不接受模型或浏览器传来的任何 user_id。
+    current_user_id.set(ctx.user_id)
+    current_username.set(ctx.username)
+
+    return ctx
 
 
 def get_user_by_id(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None:
@@ -93,4 +102,23 @@ def get_user_by_id(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row | None
     ).fetchone()
 
 
-__all__ = ["AuthContext", "Depends", "UNAUTHORIZED_DETAIL", "get_auth", "get_user_by_id"]
+async def set_agent_identity(ctx: Annotated[AuthContext, Depends(get_auth)]) -> AuthContext:
+    """Agent 接口专用的 async 依赖:把已校验身份放进当前事件循环的上下文。
+
+    为什么不直接在 get_auth 里 set:同步依赖会被 FastAPI 派发到工作线程执行,
+    线程里设置的 contextvars 不会传播回主任务(已实测验证),工具里只会读到 None。
+    async 依赖在主任务里执行,set 的值对后续的 Agent 流、工具全部可见。
+    """
+    current_user_id.set(ctx.user_id)
+    current_username.set(ctx.username)
+    return ctx
+
+
+__all__ = [
+    "AuthContext",
+    "Depends",
+    "UNAUTHORIZED_DETAIL",
+    "get_auth",
+    "get_user_by_id",
+    "set_agent_identity",
+]
