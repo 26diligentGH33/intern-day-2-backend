@@ -116,3 +116,26 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 7. 打开 <http://localhost:8000/docs>，不带令牌调 `GET /api/todos` → 401
 
 > 登录态真正的门在后端：`app/deps.py::get_auth` 统一校验令牌，前端路由保护只是体验优化。
+
+---
+
+## 第三天:个人任务助手(Agent)
+
+在第二天登录/待办体系之上新增 `POST /agent`(AG-UI 协议,SSE 事件流):
+
+- **模型**:接 OpenAI 兼容云网关(流式),配置只从 `.env.agent` 读,不进仓库;
+- **工具**:`list_my_todos` 只读查询,SQL 强制按当前登录用户过滤,身份唯一来源是后端校验过的令牌;
+- **鉴权**:`set_agent_identity` 依赖复用第二天 `get_auth`,未登录在调模型之前就 401;
+- **架构**:浏览器 HttpAgent 直连 AG-UI 端点(不加 Node Runtime,理由见 README 前端仓库)。
+
+自测(全部实测通过,证据见提交记录与 `第三天-原理文档.md`):
+
+| 检查项 | 结果 |
+| --- | --- |
+| 未登录 POST /agent | 401,模型零调用 |
+| alice 提问 | 工具日志 user_id=1,回复真实待办 |
+| bob 提问 | 工具日志 user_id=2,数据与 alice 完全不同 |
+| 多轮上下文 | 第二轮能复述第一轮问题 |
+| 真实浏览器端到端 | 无头 Chrome 登录→聊天→流式回复,控制台 0 错误 |
+
+踩坑记录:同步 FastAPI 依赖跑在工作线程,contextvars 不回传 → 身份设置改用 async 依赖;云网关见到 Authorization 头即 401 → httpx 钩子发出前删除;网关仅支持流式 → 全链路 stream=True。
