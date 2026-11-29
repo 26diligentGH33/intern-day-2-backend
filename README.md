@@ -139,3 +139,23 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 | 真实浏览器端到端 | 无头 Chrome 登录→聊天→流式回复,控制台 0 错误 |
 
 踩坑记录:同步 FastAPI 依赖跑在工作线程,contextvars 不回传 → 身份设置改用 async 依赖;云网关见到 Authorization 头即 401 → httpx 钩子发出前删除;网关仅支持流式 → 全链路 stream=True。
+
+---
+
+## 第四天:评测与优化(基线 → 诊断 → 改进 → 复测)
+
+新增 `tests/agent/`:11 个评测用例(`cases.json`,覆盖正常/工具/无需工具/模糊/超范围/异常/安全)+ 运行脚本 `run_eval.py`(直连真实模型,统计通过数、工具正确数、首字与总时长,结果存 `tests/agent/results/`)。
+
+优化记录见 `docs/day-4-agent-optimization.md`(运行配置、问题卡、前后对比、局限与复现步骤)。摘要:
+
+| 指标 | 基线 | 复测 |
+| --- | --- | --- |
+| 用例通过 | 10/11 | **11/11**(两轮稳定) |
+| 工具调用正确 | 7/8 | **8/8** |
+
+- **优化一(回答质量)**:仅重写 `app/agent/instructions.md` —— 模糊请求不调工具、先追问;无关问题一句话拒答;禁止编造与重复。修复 A1(基线中"帮我处理一下待办"会自作主张调工具抢答)。
+- **优化二(失败反馈)**:前端 `chat.ts` 加看门狗(首事件 60s / 单轮 120s 超时)与错误文案脱敏;`ChatPage` 加「重新发送」按钮(详见前端 README)。
+
+回归:登录校验、用户隔离(S1 未登录 401 / S2 注入不泄露他人数据)、只读工具权限未削弱(本次未改鉴权与工具代码);无头 Chrome E2E 通过,控制台 0 错误。
+
+复现:`python tests/agent/run_eval.py --label <标签>` 与 `--compare baseline after`(需服务在跑;详见 docs 第 7 节)。
